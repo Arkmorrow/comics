@@ -11,6 +11,8 @@ import 'json_response_recorder_interceptor.dart';
 
 part 'copy_manga_api.g.dart';
 
+const copyMangaBaseUrl = 'https://api.copy-manga.com';
+
 final copyMangaDioProvider = Provider((ref) {
   final dio = Dio(
     BaseOptions(
@@ -43,7 +45,7 @@ final comicsApiProvider = Provider(
   (ref) => CopyMangaApi(ref.watch(copyMangaDioProvider)),
 );
 
-@RestApi(baseUrl: 'https://api.copy-manga.com')
+@RestApi(baseUrl: copyMangaBaseUrl)
 abstract class CopyMangaApi {
   /// 创建使用指定 Dio 实例和可选基础地址的 API 客户端。
   factory CopyMangaApi(Dio dio, {String? baseUrl}) = _CopyMangaApi;

@@ -61,7 +61,8 @@
 
 - 漫画列表、详情、章节和图片来自拷贝漫画内容服务，浏览与阅读需要可访问该服务的网络连接。
 - 第三方服务的接口、线路或内容变化可能影响加载。遇到失败时，可检查网络后使用页面提供的重试或刷新操作。
-- 书架、阅读进度、搜索历史和阅读设置保存在本机，当前不提供账号登录或跨设备同步。
+- iOS 可从「书架」右上角的个人头像登录拷贝漫画，分页查看账号收藏，点选作品可打开详情或加入本地书架。登录会话保存在此设备的系统钥匙串中，退出时移除。
+- 本地书架、阅读进度、搜索历史和阅读设置保存在本机，可在未登录时使用。登录功能只读取账号收藏。
 - 图片缓存用于减少重复加载，当前不提供整章下载或离线书库；缓存不等同于可完整离线阅读。
 - 当前发布流程面向 Android arm64 和 iOS。仓库中的其他平台目录不代表已有对应发行包或经过完整验证。
 
@@ -94,6 +95,20 @@ flutter run
 仓库已经包含当前生成的代码；当数据模型、API 或数据库定义发生变化时，需要重新执行代码生成。
 
 ### 构建安装包
+
+在 macOS 上验证此分支并导出可自行签名的账号登录版 IPA：
+
+```sh
+flutter pub get --enforce-lockfile
+dart format --output=none lib/features/account test/copy_account_test.dart
+flutter analyze --no-pub --no-fatal-warnings --no-fatal-infos
+flutter test --no-pub
+flutter build ios --release --no-pub --no-codesign
+stage=$(mktemp -d)
+mkdir "$stage/Payload"
+ditto build/ios/iphoneos/Runner.app "$stage/Payload/Runner.app"
+ditto -c -k --keepParent "$stage/Payload" build/ios/Comics-account-unsigned.ipa
+```
 
 在仓库根目录运行：
 

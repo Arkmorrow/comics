@@ -56,9 +56,16 @@ class CopyMangaInterceptor extends Interceptor {
     Response<dynamic> response,
     ResponseInterceptorHandler handler,
   ) {
-    final result = CopyMangaResponse.fromJson(
-      response.data as Map<String, dynamic>,
-    );
+    final CopyMangaResponse result;
+    try {
+      result = CopyMangaResponse.fromJson(response.data as Map<String, dynamic>);
+    } catch (_) {
+      handler.reject(DioException(
+        requestOptions: response.requestOptions,
+        message: '响应格式异常',
+      ));
+      return;
+    }
 
     if (result.code == 200) {
       response.data = result.results;

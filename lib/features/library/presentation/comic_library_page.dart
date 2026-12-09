@@ -1,3 +1,4 @@
+import 'package:comics/features/account/copy_account_page.dart';
 import 'package:comics/features/comic/presentation/comic_list_detail_page.dart';
 import 'package:comics/features/discovery/presentation/home_feed_widgets.dart';
 import 'package:comics/features/library/data/library_database.dart';
@@ -5,6 +6,7 @@ import 'package:comics/shared/presentation/hooks/glass_large_title_hook.dart';
 import 'package:comics/shared/presentation/widgets/ambient_glow_background.dart';
 import 'package:comics/shared/presentation/widgets/pane_grid.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -36,6 +38,13 @@ class ComicLibraryPage extends ComicListDetailPage {
       headerScrollController: titleController.scrollController,
       header: GlassAppBar(
         actions: [
+          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
+            GlassIconButton(
+              icon: const Icon(CupertinoIcons.person_crop_circle),
+              onPressed: () => Navigator.of(context).push(
+                CupertinoPageRoute(builder: (_) => const CopyAccountPage()),
+              ),
+            ),
           GlassIconButton(
             icon: const Icon(CupertinoIcons.clock),
             onPressed: () {
