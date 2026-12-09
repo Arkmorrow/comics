@@ -10,6 +10,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 const accountKeychain = MethodChannel('comics/copymanga-account');
 const accountPageSize = 30;
 
+// Only static field paths from the account parser belong in diagnostics.
+class AccountFieldError extends FormatException {
+  const AccountFieldError(String field) : super(field);
+}
+
 final copyAccountApiProvider = Provider((ref) {
   // Credential-bearing requests must stay out of Sentry, the console logger,
   // and the debug JSON recorder used for the public catalog.
@@ -50,7 +55,7 @@ class CopyAccountApi {
     );
     final token = response.data?['token'];
     if (token is! String || token.trim().isEmpty) {
-      throw const FormatException('登录响应缺少会话信息');
+      throw const AccountFieldError('results.token');
     }
     return token;
   }
@@ -70,19 +75,28 @@ class CopyAccountApi {
       },
     );
     final data = response.data;
-    if (data == null || data['list'] is! List || data['total'] is! int) {
-      throw const FormatException('账号书架响应格式异常');
+    if (data == null || data['list'] is! List) {
+      throw const AccountFieldError('results.list');
     }
+    if (data['total'] is! int) throw const AccountFieldError('results.total');
     final comics = <ComicDto>[];
     for (final row in data['list'] as List) {
       if (row is! Map<String, dynamic> || row['comic'] is! Map<String, dynamic>) {
-        throw const FormatException('收藏条目格式异常');
+        throw const AccountFieldError('results.list[].comic');
       }
-      final comic = ComicDto.fromJson(row['comic'] as Map<String, dynamic>);
-      if (comic.pathWord.isEmpty || comic.name.isEmpty) {
-        throw const FormatException('收藏条目缺少漫画信息');
+      final entry = row['comic'] as Map<String, dynamic>;
+      final name = entry['name'];
+      final pathWord = entry['path_word'];
+      final cover = entry['cover'];
+      if (name is! String || name.isEmpty) {
+        throw const AccountFieldError('comic.name');
       }
-      comics.add(comic);
+      if (pathWord is! String || pathWord.isEmpty) {
+        throw const AccountFieldError('comic.path_word');
+      }
+      comics.add(
+        ComicDto(name: name, pathWord: pathWord, cover: cover is String ? cover : ''),
+      );
     }
     return (comics: comics, total: data['total'] as int);
   }

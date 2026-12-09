@@ -20,7 +20,10 @@ class AccountSession extends AsyncNotifier<bool> {
     return await accountKeychain.invokeMethod<String>('read') != null;
   }
 
-  Future<void> changeSession({required Future<bool> Function() action}) async {
+  Future<void> changeSession({
+    required String step,
+    required Future<bool> Function() action,
+  }) async {
     if (updating) return;
     updating = true;
     state = const AsyncLoading();
@@ -28,14 +31,14 @@ class AccountSession extends AsyncNotifier<bool> {
       final signedIn = await action();
       if (ref.mounted) state = AsyncData(signedIn);
     } catch (error, stack) {
-      if (ref.mounted) state = AsyncError(accountMessage(error), stack);
+      if (ref.mounted) state = AsyncError(accountMessage(error, step: step), stack);
     } finally {
       updating = false;
     }
   }
 
   Future<void> signIn({required String username, required String password}) =>
-      changeSession(action: () async {
+      changeSession(step: 'LOGIN', action: () async {
         final token = await ref.read(copyAccountApiProvider).login(
           username: username,
           password: password,
@@ -44,23 +47,30 @@ class AccountSession extends AsyncNotifier<bool> {
         return true;
       });
 
-  Future<void> signOut() => changeSession(action: () async {
+  Future<void> signOut() => changeSession(step: 'LOGOUT', action: () async {
     await accountKeychain.invokeMethod<void>('delete');
     return false;
   });
 }
 
-String accountMessage(Object error) {
-  if (error is PlatformException) return '无法访问钥匙串，请解锁设备后重试';
+String accountMessage(Object error, {required String step}) {
+  if (error is AccountFieldError) {
+    return '拷贝漫画返回的数据格式异常。\n[$step/FORMAT] ${error.message}';
+  }
+  if (error is PlatformException) {
+    final status = error.details;
+    return '无法访问钥匙串，请解锁设备后重试。\n[$step/KEYCHAIN]${status is int ? ' OSStatus $status' : ''}';
+  }
   if (error is DioException) {
     final code = error.response?.statusCode;
+    final detail = '[$step/REQUEST] ${error.type.name}${code == null ? '' : ' code=$code'}';
     if (code == 400 || code == 401 || code == 403) {
-      return '账号验证失败，请检查账号和密码或重新登录';
+      return '账号验证失败，请检查账号和密码或重新登录。\n$detail';
     }
-    if (code != null) return '拷贝漫画服务返回 $code，请稍后重试';
-    return '无法连接拷贝漫画，请检查网络后重试';
+    if (code != null) return '拷贝漫画服务返回 $code，请稍后重试。\n$detail';
+    return '账号请求失败，请重试。\n$detail';
   }
-  return '无法读取账号数据，请稍后重试';
+  return '无法读取账号数据，请稍后重试。\n[$step/UNEXPECTED] ${error.runtimeType}';
 }
 
 final accountFavoritesProvider = FutureProvider.autoDispose.family((
@@ -71,12 +81,17 @@ final accountFavoritesProvider = FutureProvider.autoDispose.family((
   final signedIn = await ref.watch(accountSessionProvider.future);
   if (!ref.mounted || !signedIn) throw '请登录拷贝漫画账号';
   final api = ref.read(copyAccountApiProvider);
+  final String? token;
   try {
-    final token = await accountKeychain.invokeMethod<String>('read');
-    if (token == null) throw const FormatException('缺少会话');
+    token = await accountKeychain.invokeMethod<String>('read');
+  } catch (error) {
+    throw accountMessage(error, step: 'FAVORITES-SESSION');
+  }
+  if (token == null) throw '设备上未找到登录信息，请重新登录。\n[FAVORITES/SESSION]';
+  try {
     return await api.favorites(token: token, offset: offset);
   } catch (error) {
-    throw accountMessage(error);
+    throw accountMessage(error, step: 'FAVORITES');
   }
 });
 
@@ -91,7 +106,7 @@ class CopyAccountPage extends HookConsumerWidget {
         child: SentryMask(ref.watch(accountSessionProvider).when(
           loading: () => const Center(child: CupertinoActivityIndicator()),
           error: (error, _) => AccountRetry(
-            message: error is String ? error : accountMessage(error),
+            message: error is String ? error : accountMessage(error, step: 'SESSION'),
             onRetry: () => ref.invalidate(accountSessionProvider),
           ),
           data: (signedIn) => signedIn
@@ -177,7 +192,7 @@ class AccountBookshelf extends HookConsumerWidget {
         Expanded(child: ref.watch(page).when(
           loading: () => const Center(child: CupertinoActivityIndicator()),
           error: (error, _) => AccountRetry(
-            message: error.toString(),
+            message: error is String ? error : accountMessage(error, step: 'FAVORITES'),
             onRetry: () => ref.invalidate(page),
           ),
           data: (result) => Column(children: [
@@ -233,6 +248,10 @@ class AccountRetry extends StatelessWidget {
     child: Column(mainAxisSize: MainAxisSize.min, children: [
       Text(message, textAlign: TextAlign.center),
       CupertinoButton(onPressed: onRetry, child: const Text('重试')),
+      CupertinoButton(
+        onPressed: () => Clipboard.setData(ClipboardData(text: message)),
+        child: const Text('复制错误详情'),
+      ),
     ]),
   );
 }
