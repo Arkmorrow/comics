@@ -147,7 +147,7 @@ jobs:
   ios:
     name: Build unsigned iOS IPA
     needs: target
-    runs-on: macos-latest
+    runs-on: macos-13
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
