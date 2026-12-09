@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:comics/copy_manga/copy_manga_interceptor.dart';
 import 'package:comics/features/account/copy_account.dart';
+import 'package:comics/features/account/copy_account_page.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -40,6 +41,18 @@ CopyAccountApi fixture({required Object Function(RequestOptions, String) respond
 }
 
 void main() {
+  test('account diagnostics identify the step without exposing raw errors', () {
+    final error = DioException(
+      requestOptions: RequestOptions(path: '/', headers: {'authorization': 'secret'}),
+      message: 'sensitive response',
+      type: DioExceptionType.connectionTimeout,
+    );
+    final message = accountMessage(error, step: 'FAVORITES');
+    expect(message, contains('[FAVORITES/REQUEST] connectionTimeout'));
+    expect(message, isNot(contains('secret')));
+    expect(message, isNot(contains('sensitive response')));
+  });
+
   test('login form round-trips special characters and extracts the session', () async {
     final api = fixture(respond: (options, body) {
       expect(options.path, '/api/v3/login');
@@ -63,7 +76,14 @@ void main() {
         'code': 200,
         'results': {
           'list': [
-            {'comic': {'name': '作品', 'path_word': 'work', 'cover': 'cover.jpg'}}
+            {
+              'comic': {
+                'name': '作品',
+                'path_word': 'work',
+                'cover': 'cover.jpg',
+                'status': 1,
+              },
+            },
           ],
           'total': accountPageSize + 1,
         },
@@ -71,6 +91,8 @@ void main() {
     });
     final page = await api.favorites(token: 'fixture-session', offset: accountPageSize);
     expect(page.comics.single.pathWord, 'work');
+    expect(page.comics.single.name, '作品');
+    expect(page.comics.single.cover, 'cover.jpg');
     expect(page.total, accountPageSize + 1);
   });
 
