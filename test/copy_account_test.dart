@@ -89,18 +89,45 @@ void main() {
         },
       };
     });
-    final page = await api.favorites(token: 'fixture-session', offset: accountPageSize);
-    expect(page.comics.single.pathWord, 'work');
-    expect(page.comics.single.name, '作品');
-    expect(page.comics.single.cover, 'cover.jpg');
+    final page = await api.loadPage(list: AccountList.favorites, token: 'fixture-session', offset: accountPageSize);
+    expect(page.entries.single.comic.pathWord, 'work');
+    expect(page.entries.single.comic.name, '作品');
+    expect(page.entries.single.comic.cover, 'cover.jpg');
     expect(page.total, accountPageSize + 1);
   });
 
   test('an expired account is not displayed as an empty bookshelf', () async {
     final api = fixture(respond: (_, _) => {'code': 401, 'message': '请登录'});
     await expectLater(
-      api.favorites(token: 'expired', offset: 0),
+      api.loadPage(list: AccountList.favorites, token: 'expired', offset: 0),
       throwsA(isA<DioException>().having((e) => e.response?.statusCode, 'status', 401)),
     );
+  });
+
+  test('history requests the account page and reads the last chapter from the row', () async {
+    final api = fixture(respond: (options, _) {
+      expect(options.path, '/api/v3/member/browse/comics');
+      expect(options.method, 'GET');
+      expect(options.headers['authorization'], 'Token fixture-session');
+      expect(options.queryParameters, {'limit': 21, 'offset': 21, 'platform': 3});
+      return {
+        'code': 200,
+        'results': {
+          'list': [
+            {
+              'comic': {'name': '作品', 'path_word': 'work', 'status': 1, 'last_chapter_name': '第十话'},
+              'last_chapter_name': '第三话',
+            },
+            {'comic': {'name': '另一部', 'path_word': 'another'}},
+          ],
+          'total': 23,
+        },
+      };
+    });
+    final page = await api.loadPage(list: AccountList.history, token: 'fixture-session', offset: 21);
+    expect(page.entries.map((entry) => entry.comic.pathWord), ['work', 'another']);
+    expect(page.entries.first.lastChapter, '第三话');
+    expect(page.entries.last.lastChapter, isNull);
+    expect(page.total, 23);
   });
 }
