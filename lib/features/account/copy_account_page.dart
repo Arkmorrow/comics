@@ -73,9 +73,9 @@ String accountMessage(Object error, {required String step}) {
   return '无法读取账号数据，请稍后重试。\n[$step/UNEXPECTED] ${error.runtimeType}';
 }
 
-final accountFavoritesProvider = FutureProvider.autoDispose.family((
+final accountListProvider = FutureProvider.autoDispose.family((
   ref,
-  int offset,
+  ({AccountList list, int offset}) query,
 ) async {
   // Recreate the page request for each sign-in, even at the same offset.
   final signedIn = await ref.watch(accountSessionProvider.future);
@@ -85,18 +85,19 @@ final accountFavoritesProvider = FutureProvider.autoDispose.family((
   try {
     token = await accountKeychain.invokeMethod<String>('read');
   } catch (error) {
-    throw accountMessage(error, step: 'FAVORITES-SESSION');
+    throw accountMessage(error, step: '${query.list.step}-SESSION');
   }
-  if (token == null) throw '设备上未找到登录信息，请重新登录。\n[FAVORITES/SESSION]';
+  if (token == null) throw '设备上未找到登录信息，请重新登录。\n[${query.list.step}/SESSION]';
   try {
-    return await api.favorites(token: token, offset: offset);
+    return await api.loadPage(list: query.list, token: token, offset: query.offset);
   } catch (error) {
-    throw accountMessage(error, step: 'FAVORITES');
+    throw accountMessage(error, step: query.list.step);
   }
 });
 
 class CopyAccountPage extends HookConsumerWidget {
-  const CopyAccountPage({super.key});
+  const CopyAccountPage({this.initialList = AccountList.favorites, super.key});
+  final AccountList initialList;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -110,7 +111,7 @@ class CopyAccountPage extends HookConsumerWidget {
             onRetry: () => ref.invalidate(accountSessionProvider),
           ),
           data: (signedIn) => signedIn
-              ? const AccountBookshelf()
+              ? AccountBookshelf(initialList: initialList)
               : const AccountSignInForm(),
         )),
       ),
@@ -140,7 +141,7 @@ class AccountSignInForm extends HookConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        const Text('登录后可查看拷贝漫画账号收藏的作品。'),
+        const Text('登录后可查看拷贝漫画账号的收藏和阅读历史。'),
         const SizedBox(height: 20),
         CupertinoTextField(
           controller: username,
@@ -168,20 +169,32 @@ class AccountSignInForm extends HookConsumerWidget {
 }
 
 class AccountBookshelf extends HookConsumerWidget {
-  const AccountBookshelf({super.key});
+  const AccountBookshelf({required this.initialList, super.key});
+  final AccountList initialList;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final selected = useState(initialList);
+    final list = selected.value;
     final offset = useState(0);
-    final page = accountFavoritesProvider(offset.value);
+    final page = accountListProvider((list: list, offset: offset.value));
     return Column(
       children: [
+        CupertinoSlidingSegmentedControl<AccountList>(
+          groupValue: list,
+          children: {for (final item in AccountList.values) item: Text(item.label)},
+          onValueChanged: (item) {
+            if (item == null || item == list) return;
+            offset.value = 0;
+            selected.value = item;
+          },
+        ),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             CupertinoButton(
               onPressed: () => ref.invalidate(page),
-              child: const Text('刷新收藏'),
+              child: Text('刷新${list.label}'),
             ),
             CupertinoButton(
               onPressed: ref.read(accountSessionProvider.notifier).signOut,
@@ -192,19 +205,21 @@ class AccountBookshelf extends HookConsumerWidget {
         Expanded(child: ref.watch(page).when(
           loading: () => const Center(child: CupertinoActivityIndicator()),
           error: (error, _) => AccountRetry(
-            message: error is String ? error : accountMessage(error, step: 'FAVORITES'),
+            message: error is String ? error : accountMessage(error, step: list.step),
             onRetry: () => ref.invalidate(page),
           ),
           data: (result) => Column(children: [
-            Expanded(child: result.comics.isEmpty
-                ? const Center(child: Text('此页没有收藏的漫画'))
+            Expanded(child: result.entries.isEmpty
+                ? Center(child: Text(list == AccountList.history ? '此页没有阅读记录' : '此页没有收藏的漫画'))
                 : ListView.builder(
-                    key: ValueKey(offset.value),
-                    itemCount: result.comics.length,
+                    key: ValueKey((list, offset.value)),
+                    itemCount: result.entries.length,
                     itemBuilder: (context, index) {
-                      final comic = result.comics[index];
+                      final entry = result.entries[index];
+                      final comic = entry.comic;
                       return CupertinoListTile(
                         title: Text(comic.name),
+                        subtitle: entry.lastChapter == null ? null : Text('读至 ${entry.lastChapter}'),
                         trailing: const CupertinoListTileChevron(),
                         onTap: () => Navigator.of(context).push<void>(
                           CupertinoPageRoute(builder: (_) => ComicDetailPage(
@@ -220,14 +235,14 @@ class AccountBookshelf extends HookConsumerWidget {
               CupertinoButton(
                 onPressed: offset.value == 0
                     ? null
-                    : () => offset.value -= accountPageSize,
+                    : () => offset.value -= list.pageSize,
                 child: const Text('上一页'),
               ),
-              Text('第 ${offset.value ~/ accountPageSize + 1} 页'),
+              Text('第 ${offset.value ~/ list.pageSize + 1} 页'),
               CupertinoButton(
-                onPressed: offset.value + accountPageSize >= result.total
+                onPressed: offset.value + list.pageSize >= result.total
                     ? null
-                    : () => offset.value += accountPageSize,
+                    : () => offset.value += list.pageSize,
                 child: const Text('下一页'),
               ),
             ]),

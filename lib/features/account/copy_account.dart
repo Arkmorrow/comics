@@ -10,6 +10,19 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 const accountKeychain = MethodChannel('comics/copymanga-account');
 const accountPageSize = 30;
 
+enum AccountList {
+  favorites('收藏', 'FAVORITES', '/api/v3/member/collect/comics', accountPageSize),
+  history('阅读历史', 'HISTORY', '/api/v3/member/browse/comics', 21);
+
+  const AccountList(this.label, this.step, this.path, this.pageSize);
+  final String label;
+  final String step;
+  final String path;
+  final int pageSize;
+}
+
+typedef AccountComic = ({ComicDto comic, String? lastChapter});
+
 // Only static field paths from the account parser belong in diagnostics.
 class AccountFieldError extends FormatException {
   const AccountFieldError(String field) : super(field);
@@ -60,18 +73,22 @@ class CopyAccountApi {
     return token;
   }
 
-  Future<({List<ComicDto> comics, int total})> favorites({
+  Future<({List<AccountComic> entries, int total})> loadPage({
+    required AccountList list,
     required String token,
     required int offset,
   }) async {
     final response = await client.get<Map<String, dynamic>>(
-      '/api/v3/member/collect/comics',
+      list.path,
       options: Options(headers: {'authorization': 'Token $token'}),
       queryParameters: {
-        'limit': accountPageSize,
+        'limit': list.pageSize,
         'offset': offset,
-        'free_type': 1,
-        'ordering': '-datetime_updated',
+        if (list == AccountList.history) 'platform': 3,
+        if (list == AccountList.favorites) ...{
+          'free_type': 1,
+          'ordering': '-datetime_updated',
+        },
       },
     );
     final data = response.data;
@@ -79,7 +96,7 @@ class CopyAccountApi {
       throw const AccountFieldError('results.list');
     }
     if (data['total'] is! int) throw const AccountFieldError('results.total');
-    final comics = <ComicDto>[];
+    final entries = <AccountComic>[];
     for (final row in data['list'] as List) {
       if (row is! Map<String, dynamic> || row['comic'] is! Map<String, dynamic>) {
         throw const AccountFieldError('results.list[].comic');
@@ -94,10 +111,13 @@ class CopyAccountApi {
       if (pathWord is! String || pathWord.isEmpty) {
         throw const AccountFieldError('comic.path_word');
       }
-      comics.add(
-        ComicDto(name: name, pathWord: pathWord, cover: cover is String ? cover : ''),
-      );
+      final chapter = row['last_chapter_name'];
+      entries.add((
+        comic: ComicDto(name: name, pathWord: pathWord, cover: cover is String ? cover : ''),
+        lastChapter: list == AccountList.history && chapter is String && chapter.isNotEmpty
+            ? chapter : null,
+      ));
     }
-    return (comics: comics, total: data['total'] as int);
+    return (entries: entries, total: data['total'] as int);
   }
 }
